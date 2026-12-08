@@ -1039,9 +1039,29 @@ class GoogleSheetsStorage(ProducaoStorage):
 
 
 def criar_storage(config: Mapping[str, Any]) -> ProducaoStorage:
-    """Escolhe o backend conforme a configuração do app."""
+    """Escolhe o backend conforme a configuração do app.
+
+    ``PRODUCAO_STORAGE`` aceita:
+
+    * ``banco`` / ``db`` / ``postgres`` — PostgreSQL (ou o SQLite de teste) em
+      ``PRODUCAO_DATABASE_URL``; veja :mod:`appmodules.producao_web.storage_db`;
+    * ``local`` / ``json`` / ``arquivo`` — arquivo JSON, para desenvolvimento;
+    * ``sheets`` — planilha Google (o modo original).
+    """
 
     tipo = str(config.get("STORAGE") or "sheets").strip().lower()
+    if tipo in ("banco", "db", "database", "postgres", "postgresql", "sqlite"):
+        from appmodules.producao_web.storage_db import BancoStorage
+
+        url = str(config.get("DATABASE_URL") or "").strip()
+        if not url:
+            raise ValueError(
+                "PRODUCAO_DATABASE_URL não configurado: o app está com "
+                "PRODUCAO_STORAGE=banco e precisa da URL do PostgreSQL "
+                "(ex.: postgresql://usuario:senha@localhost:5432/producao). "
+                "Use PRODUCAO_STORAGE=local para testar sem banco."
+            )
+        return BancoStorage(url)
     if tipo in ("local", "json", "arquivo"):
         return LocalStorage(config["LOCAL_DB_PATH"])
     return GoogleSheetsStorage(

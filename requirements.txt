@@ -13,6 +13,11 @@ python-dotenv>=1.0.1,<2.0.0
 # a biblioteca não está instalada).
 openpyxl>=3.1.0,<4.0.0
 
+# Banco de dados do app de produção (PRODUCAO_STORAGE=banco).
+# SQLAlchemy é a camada de acesso; psycopg é o driver do PostgreSQL.
+SQLAlchemy>=2.0.0,<3.0.0
+psycopg[binary]>=3.1.0,<4.0.0
+
 # Opcional: envio automático via WhatsApp Web. Depende de navegador/X11 e por
 # isso não é necessário para o app subir — sem ele o serviço fica desabilitado.
 # Instale em separado quando for usar: pip install "pywhatkit>=5.4"
