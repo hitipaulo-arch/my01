@@ -69,7 +69,7 @@ planilha, subir o app, cadastrar os PINs e o QR code de instalação).**
 
 ## 📋 Pré-requisitos
 
-- Python 3.8+
+- Python 3.11+ (o `config.py` usa anotações modernas; `runtime.txt` fixa 3.11)
 - Conta Google Cloud com API Sheets habilitada
 - Service Account do Google Cloud
 
@@ -136,6 +136,32 @@ gunicorn -w 4 -b 0.0.0.0:5000 app:app
 
 Acesse: http://localhost:5000
 
+## 🧪 Testes
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+
+pytest                       # suíte completa (não precisa de planilha nem de .env)
+pytest tests/test_producao_web.py -k Visibilidade   # um grupo
+```
+
+A suíte usa serviços falsos e um banco local temporário: **não** acessa o Google
+Sheets e **não** precisa de `credentials.json`. Os scripts manuais que exigem um
+servidor no ar (`tests/e2e_live_smoke.py`) ficam fora da coleta automática.
+
+O CI (`.github/workflows/tests.yml`) roda `pytest` + `pyflakes` em todo push e
+pull request.
+
+Principais arquivos de teste:
+
+| Arquivo | Cobre |
+| --- | --- |
+| `tests/test_routes_smoke.py` | percorre todas as telas (públicas, protegidas e com admin) e falha em qualquer 5xx |
+| `tests/test_app_security.py` | webhook assinado, redirecionamentos seguros, `/health` degradado, upload de anexos |
+| `tests/test_sheets_service.py` | montagem da linha de produção (coluna `Criado por` alinhada ao cabeçalho) |
+| `tests/test_mobile_app.py` | telas do app mobile em `/m/` |
+
 ## 📁 Estrutura
 
 ```
@@ -178,7 +204,7 @@ projeto_flask/
 |----------|-----------|--------|
 | `GOOGLE_SHEET_ID` | ID da planilha Google | - |
 | `GOOGLE_SHEET_TAB` | Nome da aba | "Respostas ao formulário 3" |
-| `SECRET_KEY` | Chave secreta Flask | "dev-secret-key..." |
+| `SECRET_KEY` | Chave secreta Flask (**obrigatória**, o app não sobe sem ela) | - |
 | `CACHE_TTL_SECONDS` | Tempo de cache padrão (segundos) | 300 |
 | `CACHE_TYPE` | Backend do cache (`RedisCache` ou `SimpleCache`) | Auto-detectado via `REDIS_URL` |
 | `OS_CACHE_TTL_SECONDS` | TTL do cache de OS no SheetsService (segundos) | 120 |
@@ -194,6 +220,22 @@ projeto_flask/
 | `REDIS_PASSWORD` | Senha do Redis (vazio se sem senha) | - |
 | `FLASK_DEBUG` | Modo debug | false |
 | `PORT` | Porta do servidor | 5000 |
+| `TRUST_PROXY_HOPS` | Nº de proxies confiáveis para `X-Forwarded-*` (necessário atrás de Render/nginx para o rate limit ver o IP real) | vazio |
+| `ALLOW_PUBLIC_REGISTRATION` | Habilita o cadastro público em `/cadastro` | false |
+| `PRODUCAO_SPREADSHEET_ID` | Planilha do app de produção; **vazio = modo local** (dados em arquivo, não na planilha) | - |
+
+### 🔒 Comportamentos de segurança
+
+- **Cadastro público desligado por padrão.** Quem cria usuário é a gestão, em
+  *Usuários*. Para reabrir: `ALLOW_PUBLIC_REGISTRATION=true`.
+- **Webhook do WhatsApp falha fechado.** O POST exige assinatura HMAC
+  (`WHATSAPP_WEBHOOK_SECRET`) e o GET de verificação exige
+  `WHATSAPP_WEBHOOK_TOKEN`. Sem `WHATSAPP_WEBHOOK_FROM`, nenhum remetente é
+  aceito.
+- **Os comandos do webhook ainda são apenas registrados** (respondem "execução
+  automática não habilitada"); alterar OS continua sendo pelo sistema web.
+- **`/health` devolve 503 quando a planilha está indisponível**, para o monitor
+  não reportar um serviço degradado como saudável.
 
 
 Também existe um endpoint administrativo para teste direto no Flask:

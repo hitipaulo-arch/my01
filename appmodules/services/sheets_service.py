@@ -319,10 +319,6 @@ class SheetsService:
             logger.error(f"Erro ao garantir aba de usuários '{self.usuarios_tab}': {e}")
             return False
 
-    def _normalize_os_ids(self) -> None:
-        """Compatibilidade: migração automática de IDs desativada para preservar rastreabilidade."""
-        return
-
     def _invalidate_os_cache(self) -> None:
         """Invalida cache compartilhado de OS após qualquer mutação."""
         cache = self._get_cache()
@@ -623,12 +619,25 @@ class SheetsService:
 
         return itens
 
+    def _align_producao_row(self, row_data: list) -> list:
+        """Completa a linha até a quantidade de colunas do cabeçalho.
+
+        ``append_row`` grava exatamente os campos recebidos: quem monta 12
+        campos numa aba com 13 colunas deixa a última (``Criado por``) vazia —
+        era assim que a filtragem por criador do /producao nunca funcionava.
+        """
+
+        total = len(self.PRODUCAO_HEADERS)
+        linha = ["" if valor is None else valor for valor in list(row_data)]
+        return linha + [""] * (total - len(linha))
+
     def add_producao(self, row_data: list) -> bool:
         """Adiciona um novo item de produção."""
         try:
             if not self._ensure_producao_sheet():
                 return False
 
+            row_data = self._align_producao_row(row_data)
             self._retry(
                 self.sheet_producao.append_row,
                 row_data,
@@ -817,16 +826,6 @@ class SheetsService:
         except Exception as e:
             logger.error(f"Erro ao obter OS: {e}")
             return []
-
-    def get_open_os(self, use_cache: bool = True) -> List[dict]:
-        """Obtém somente OS em aberto ou em andamento."""
-        status_validos = {"aberto", "em andamento"}
-        chamados = self.get_all_os(use_cache=use_cache)
-        return [
-            os_item
-            for os_item in chamados
-            if str(os_item.get("Status da OS", "")).strip().lower() in status_validos
-        ]
 
     def update_os(self, row_id: int, row_data: list) -> bool:
         """Atualiza uma OS."""

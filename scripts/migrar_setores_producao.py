@@ -27,7 +27,6 @@ from appmodules.producao_web import setores as fluxo  # noqa: E402
 from appmodules.producao_web.storage import (  # noqa: E402
     GoogleSheetsStorage,
     LocalStorage,
-    criar_storage,
 )
 
 

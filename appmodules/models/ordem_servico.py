@@ -5,15 +5,6 @@ from datetime import datetime
 from enum import Enum
 
 
-class Prioridade(str, Enum):
-    """Enum para prioridades de OS."""
-
-    BAIXA = "Baixa"
-    MEDIA = "Média"
-    ALTA = "Alta"
-    URGENTE = "Urgente"
-
-
 class StatusOS(str, Enum):
     """Enum para status de OS."""
 

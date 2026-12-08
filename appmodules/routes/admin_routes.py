@@ -15,26 +15,9 @@ from appmodules.services.ai_service import (
 )
 from appmodules.utils import admin_required
 from appmodules.utils.validators import validate_user_payload
-from config import Config
 
 logger = logging.getLogger(__name__)
 admin_bp = Blueprint("admin", __name__)
-
-
-def _validate_user_payload(payload=None, *, username=None, senha=None, role=None):
-    """Adapter para o payload JSON e a assinatura de formulário legada."""
-    if payload is not None:
-        return validate_user_payload(payload)
-    errors = []
-    if not username or len(str(username).strip()) < Config.VALIDATION.MIN_USERNAME_LENGTH:
-        errors.append("Username deve ter no mínimo 3 caracteres.")
-    if not senha or len(str(senha)) < Config.VALIDATION.MIN_PASSWORD_LENGTH:
-        errors.append("Senha deve ter no mínimo 12 caracteres.")
-    if role not in {item.value for item in Role}:
-        errors.append("Role inválida.")
-    if errors:
-        return False, " ".join(errors)
-    return True, ""
 
 
 def _provider_config(name, fallback):
@@ -226,8 +209,8 @@ def usuarios_admin():
             else:
                 senha = request.form.get("senha", "").strip()
                 role = request.form.get("role", Role.VISUALIZADOR.value).strip().lower()
-                valido, mensagem_validacao = _validate_user_payload(
-                    username=username, senha=senha, role=role
+                valido, mensagem_validacao = validate_user_payload(
+                    username, senha, role
                 )
                 if not valido:
                     mensagem = mensagem_validacao

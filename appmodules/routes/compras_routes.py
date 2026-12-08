@@ -7,7 +7,8 @@ from flask import Blueprint, current_app, flash, redirect, request, url_for
 
 from appmodules.mobile import render_page
 from appmodules.models.usuario import Role
-from appmodules.routes.producao_routes import _get_current_user_role, _validate_item_form_data
+from appmodules.routes.producao_routes import _get_current_user_role
+from appmodules.utils.validators import validate_item_form_data
 from appmodules.utils import login_required
 from appmodules.utils.formatters import _format_codigo_code, _format_mtc_code
 from appmodules.utils.validators import _parse_int_field
@@ -109,7 +110,7 @@ def _extract_and_format_item_form(form_data, item_original):
     mtc_projeto = _format_mtc_code(str(form_data.get("mtc_projeto", "")).strip())
     quantidade_raw = _parse_int_field(form_data.get("quantidade", "0"), 0)
     observacao = str(form_data.get("observacao", "")).strip()
-    valido, mensagem = _validate_item_form_data(nome_item, codigo_item, quantidade_raw, observacao)
+    valido, mensagem = validate_item_form_data(nome_item, codigo_item, quantidade_raw, observacao)
     if not valido:
         return False, mensagem, None
     return True, "", [item_original.get("ID", ""), item_original.get("Carimbo de data/hora", ""), nome_item, codigo_item, mtc_projeto, str(quantidade_raw), item_original.get("Meta de produção", "0"), item_original.get("Status", "Em andamento"), observacao, item_original.get("Responsável", ""), item_original.get("Informações adicionais", ""), item_original.get("Origem", "item")]

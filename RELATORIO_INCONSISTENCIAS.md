@@ -1,5 +1,9 @@
 # Relatório de Inconsistências — Repositório my01
 
+> **Status:** documentos históricos. Os itens abaixo foram corrigidos
+> posteriormente (ver `README.md`, seção *Testes*, e o histórico do
+> repositório). Mantido como registro, não como pendência aberta.
+
 **Data da análise:** 2026-09-09
 **Branch:** `arena/01a08685-my01` (commit `5563522`)
 **Escopo:** todos os arquivos versionados (código Python, templates, testes, docs, config, scripts).

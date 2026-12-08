@@ -858,14 +858,6 @@ class FormatadoresTests(unittest.TestCase):
         self.assertEqual(format_mtc_code("ab"), "")
         self.assertEqual(format_mtc_code(""), "")
 
-    def test_prazo_formatado_como_data(self):
-        from appmodules.producao_web.formatters import formatar_data
-
-        self.assertEqual(formatar_data("31122026"), "31/12/2026")
-        self.assertEqual(formatar_data("31"), "31")
-        self.assertEqual(formatar_data("3112"), "31/12")
-
-
 class IsolamentoTests(unittest.TestCase):
     """O app de produção mantém storage e regras próprios."""
 
@@ -1302,3 +1294,105 @@ class ConfigCookieTests(unittest.TestCase):
     def app_cliente(self):
         app = criar_para_testes({"ADMIN_PIN": "1234"})
         return app.test_client()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Visibilidade das OPs (regressão: o setor ficava sem ver nenhuma OP)
+# ──────────────────────────────────────────────────────────────────────────────
+class VisibilidadeTests(AppProducaoTestCase):
+    def setUp(self):
+        super().setUp()
+        self.entrar("gestao")
+        self.op = self.criar_op()
+        self.client.post(
+            "/acessos",
+            data={
+                "csrf_token": self.csrf("/acessos"),
+                "perfil": "solda",
+                "pin": "4321",
+                "ativo": "sim",
+            },
+        )
+        self.client.get("/sair")
+        self.entrar("solda", "4321")
+
+    def test_setor_ve_a_fila_inteira_mesmo_com_op_criada_pela_gestao(self):
+        """A OP é sempre criada pela gestão; o setor precisa enxergá-la."""
+
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn("Porta de alumínio", html)
+        self.assertIn(f"/op/{self.op}", html)
+
+    def test_setor_abre_a_ficha_da_op(self):
+        resposta = self.client.get(f"/op/{self.op}")
+
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIn("Porta de alumínio", resposta.get_data(as_text=True))
+
+    def test_setor_continua_sem_poder_mexer_em_outros_setores(self):
+        resposta = self.marcar(self.op, "dobra", "Concluído")
+
+        self.assertEqual(resposta.status_code, 403)
+
+    def test_sem_login_ninguem_ve_nada(self):
+        self.client.get("/sair")
+
+        resposta = self.client.get(f"/op/{self.op}")
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertIn("/login", resposta.headers.get("Location", ""))
+
+
+class LoginRedirectTests(AppProducaoTestCase):
+    def test_proximo_nao_redireciona_para_fora_do_site(self):
+        """``//host`` passaria num ``startswith('/')`` e viraria open redirect."""
+
+        resposta = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf(),
+                "perfil": "gestao",
+                "pin": "1234",
+                "proximo": "//evil.example.com/x",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        destino = resposta.headers["Location"]
+        self.assertNotIn("evil.example.com", destino)
+        self.assertEqual(destino, "/")
+
+    def test_proximo_interno_continua_funcionando(self):
+        resposta = self.client.post(
+            "/login",
+            data={
+                "csrf_token": self.csrf(),
+                "perfil": "gestao",
+                "pin": "1234",
+                "proximo": "/painel",
+            },
+        )
+
+        self.assertEqual(resposta.status_code, 302)
+        self.assertEqual(resposta.headers["Location"], "/painel")
+
+
+class AvisoArmazenamentoLocalTests(AppProducaoTestCase):
+    def test_telas_avisam_quando_nao_ha_planilha_configurada(self):
+        """Sem PRODUCAO_SPREADSHEET_ID os dados vão para arquivo local."""
+
+        self.app.config["STORAGE_EM_MEMORIA"] = True
+        try:
+            self.entrar("gestao")
+            html = self.client.get("/painel").get_data(as_text=True)
+        finally:
+            self.app.config.pop("STORAGE_EM_MEMORIA", None)
+
+        self.assertIn("Modo local", html)
+        self.assertIn("PRODUCAO_SPREADSHEET_ID", html)
+
+    def test_sem_a_flag_nao_aparece_aviso(self):
+        self.entrar("gestao")
+        html = self.client.get("/painel").get_data(as_text=True)
+
+        self.assertNotIn("Modo local", html)

@@ -14,6 +14,7 @@ import logging
 import os
 
 from flask import Flask, jsonify, render_template, request
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 try:
 	from dotenv import load_dotenv
@@ -34,7 +35,7 @@ from appmodules.mobile import (
 from appmodules.mobile import (
 	register_context_processors as register_mobile_context,
 )
-from appmodules.repositories import CentraisRepository, ProducaoRepository
+from appmodules.repositories import CentraisRepository
 from appmodules.routes.auth_routes import auth_bp
 from appmodules.routes.admin_routes import admin_bp
 from appmodules.routes.centrais_routes import centrais_bp
@@ -60,7 +61,7 @@ def _load_dotenv() -> None:
 def _build_services():
 	"""Cria os serviços da aplicação, preservando indisponibilidade do Sheets."""
 	creds_file = os.path.join(
-		os.path.dirname(os.path.dirname(__file__)), "credentials.json"
+		os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "credentials.json"
 	)
 	try:
 		sheets_service = SheetsService(
@@ -76,9 +77,7 @@ def _build_services():
 		logger.info("Serviços inicializados com sucesso")
 	except (RuntimeError, OSError, ValueError, TypeError):
 		logger.exception("Erro ao inicializar serviços")
-		sheets_service = None
-		user_service = None
-		centrais_repository = None
+		return None, None, None
 
 	return sheets_service, user_service, centrais_repository
 
@@ -103,6 +102,42 @@ def _configure_error_handlers(app: Flask) -> None:
 		return render_page("erro.html", mensagem="Ocorreu um erro inesperado."), 500
 
 
+def _avisar_configuracao_webhook(app_env: str) -> None:
+	"""Falha cedo quando o webhook está ligado sem as credenciais necessárias.
+
+	Sem ``WHATSAPP_WEBHOOK_SECRET`` não há como validar a assinatura HMAC, então
+	a rota recusaria toda requisição. Em produção isso é erro de configuração e
+	o app não deve subir; em desenvolvimento fica só o aviso.
+	"""
+
+	habilitado = os.getenv("WHATSAPP_WEBHOOK_ENABLED", "false").lower() == "true"
+	if not habilitado:
+		return
+
+	token = os.getenv("WHATSAPP_WEBHOOK_TOKEN", "").strip()
+	segredo = os.getenv("WHATSAPP_WEBHOOK_SECRET", "").strip()
+
+	if not token:
+		logger.warning(
+			"Webhook WhatsApp habilitado mas WHATSAPP_WEBHOOK_TOKEN não configurado."
+		)
+		return
+	if segredo:
+		logger.info("Webhook WhatsApp configurado com secret válido")
+		return
+
+	if app_env == "production":
+		logger.critical(
+			"FALHA CRÍTICA DE SEGURANÇA: WHATSAPP_WEBHOOK_SECRET não configurado em PRODUÇÃO."
+		)
+		raise RuntimeError(
+			"WHATSAPP_WEBHOOK_SECRET é obrigatório em produção quando webhook está habilitado."
+		)
+	logger.warning(
+		"AVISO DE SEGURANÇA: WHATSAPP_WEBHOOK_SECRET não configurado (ambiente não-produção)."
+	)
+
+
 def create_app(config_object=None):
 	"""Cria uma instância Flask configurada para produção ou testes."""
 	_load_dotenv()
@@ -116,11 +151,16 @@ def create_app(config_object=None):
 		template_folder="../templates",
 		static_folder="../static",
 	)
-	app.config.from_object(config_object or Config.FLASK)
+	# Carrega a configuração padrão **sempre** e depois aplica o que veio de
+	# fora. Antes, passar um dicionário trocava a configuração base inteira
+	# (sumia o SECRET_KEY e o CSRF quebrava) em vez de apenas sobrescrevê-la.
+	app.config.from_object(Config.FLASK)
 	app.config.from_object(Config.CACHE)
 	app.config.from_object(Config.PRODUCAO_APP)
 	if isinstance(config_object, dict):
 		app.config.update(config_object)
+	elif config_object is not None:
+		app.config.from_object(config_object)
 
 	csrf.init_app(app)
 	cache.init_app(app)
@@ -128,11 +168,29 @@ def create_app(config_object=None):
 	app_env = os.getenv("APP_ENV", os.getenv("FLASK_ENV", "production"))
 	app.config["APP_ENV"] = app_env
 
+	# Atrás de proxy (Render, ngrok, Cloudflare) ``request.remote_addr`` é o IP do
+	# proxy: sem o ProxyFix todo mundo cai no mesmo balde de rate limit e o log
+	# perde o cliente real. Ativado só quando a variável existe, para não
+	# confiar em cabeçalhos encaminhados em servidor exposto direto.
+	proxies = os.getenv("TRUST_PROXY_HOPS", "").strip()
+	if proxies.isdigit() and int(proxies) > 0:
+		app.wsgi_app = ProxyFix(
+			app.wsgi_app, x_for=int(proxies), x_proto=int(proxies), x_host=int(proxies)
+		)
+		logger.info("ProxyFix ativo (%s hop(s) de confiança)", proxies)
+
 	if limiter is not None:
 		try:
-			if Config.CACHE.CACHE_TYPE.lower() == "rediscache":
+			tipo_cache = Config.CACHE.CACHE_TYPE.lower()
+			if tipo_cache == "rediscache":
 				app.config.setdefault(
 					"RATELIMIT_STORAGE_URI", Config.CACHE.CACHE_REDIS_URL
+				)
+			elif app.config.get("RATELIMIT_STORAGE_URI") is None:
+				app.config["RATELIMIT_STORAGE_URI"] = "memory://"
+				logger.warning(
+					"Rate limit usando armazenamento em memória: cada worker do "
+					"gunicorn tem o seu próprio balde. Configure REDIS_URL em produção."
 				)
 			limiter.init_app(app)
 			app.config["limiter"] = limiter
@@ -147,16 +205,16 @@ def create_app(config_object=None):
 		)
 
 	sheets_service, user_service, centrais_repository = _build_services()
-	app.config.update(
-		{
-			"sheets_service": sheets_service,
-			"user_service": user_service,
-			"centrais_repository": centrais_repository,
-			"producao_repository": ProducaoRepository(sheets_service) if sheets_service else None,
-			"notification_service": NotificationService,
-			"webhook_service": WhatsAppWebhookService(sheets_service=sheets_service),
-		}
-	)
+	# ``setdefault``: quem chamou ``create_app({...})`` pode injetar serviços
+	# falsos (testes) sem que a inicialização real os sobrescreva.
+	for chave, valor in {
+		"sheets_service": sheets_service,
+		"user_service": user_service,
+		"centrais_repository": centrais_repository,
+		"notification_service": NotificationService,
+		"webhook_service": WhatsAppWebhookService(sheets_service=sheets_service),
+	}.items():
+		app.config.setdefault(chave, valor)
 
 	@app.before_request
 	def check_services_availability():
@@ -174,6 +232,11 @@ def create_app(config_object=None):
 			or request.endpoint == "favicon"
 			or request.endpoint in recursos_pwa
 			or request.endpoint.startswith("producao_setor.")
+			# O healthcheck precisa responder JSON mesmo sem Sheets: é o que o
+			# monitor (Render/uptime) consulta para saber o que está fora.
+			or request.endpoint == "os.health"
+			# O webhook também é isento: ele não lê o Sheets para responder 403.
+			or request.endpoint == "webhook.webhook_whatsapp"
 		):
 			return None
 
@@ -197,26 +260,7 @@ def create_app(config_object=None):
 				503,
 			)
 
-	webhook_enabled = os.getenv("WHATSAPP_WEBHOOK_ENABLED", "false").lower() == "true"
-	webhook_token = os.getenv("WHATSAPP_WEBHOOK_TOKEN", "").strip()
-	webhook_secret = os.getenv("WHATSAPP_WEBHOOK_SECRET", "").strip()
-	if webhook_enabled and webhook_token and not webhook_secret:
-		if app_env == "production":
-			logger.critical(
-				"FALHA CRÍTICA DE SEGURANÇA: WHATSAPP_WEBHOOK_SECRET não configurado em PRODUÇÃO."
-			)
-			raise RuntimeError(
-				"WHATSAPP_WEBHOOK_SECRET é obrigatório em produção quando webhook está habilitado."
-			)
-		logger.warning(
-			"AVISO DE SEGURANÇA: WHATSAPP_WEBHOOK_SECRET não configurado (ambiente não-produção)."
-		)
-	elif webhook_enabled and not webhook_token:
-		logger.warning(
-			"Webhook WhatsApp habilitado mas WHATSAPP_WEBHOOK_TOKEN não configurado."
-		)
-	elif webhook_enabled and webhook_secret:
-		logger.info("Webhook WhatsApp configurado com secret válido")
+	_avisar_configuracao_webhook(app_env)
 
 	app.register_blueprint(auth_bp)
 	app.register_blueprint(admin_bp)
@@ -228,6 +272,11 @@ def create_app(config_object=None):
 	app.register_blueprint(ferramentas_bp)
 	app.register_blueprint(webhook_bp)
 	app.register_blueprint(mobile_bp)
+
+	# O webhook é chamado pelo provedor (Meta), não por um navegador: não existe
+	# token CSRF em jogo. A autenticidade vem da assinatura HMAC validada na
+	# própria rota — sem esta isenção o Flask-WTF barraria todo POST com 400.
+	csrf.exempt(webhook_bp)
 
 	# App mobile (PWA): prefixo /m + helpers de contexto usados pelos templates.
 	# As rotas continuam exatamente as mesmas — só o template muda no modo app.

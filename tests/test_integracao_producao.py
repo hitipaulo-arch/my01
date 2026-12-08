@@ -32,8 +32,6 @@ def _texto(resposta) -> str:
 
 
 from test_mobile_app import (  # noqa: E402
-    ITEM_EXEMPLO,
-    PRODUCAO_EXEMPLO,
     _StubCentraisRepository,
     _StubSheetsService,
     _StubUserService,

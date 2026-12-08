@@ -17,10 +17,6 @@ logger = logging.getLogger(__name__)
 #: Prefixo público do aplicativo (barra final implícita: ``/m/``).
 MOBILE_PREFIX = "/m"
 
-#: Template usado quando a tela mobile ainda não existe (evita 500/preview quebrado).
-MOBILE_FALLBACK_TEMPLATE = "mobile/erro.html"
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Detecção de modo app
 # ──────────────────────────────────────────────────────────────────────────────
@@ -107,7 +103,6 @@ VISUALIZADOR = "visualizador"
 PUBLICO = "publico"
 
 ROLES_LOGADOS = (ADMIN, OPERADOR, VISUALIZADOR)
-ROLES_NAO_ADMIN = (OPERADOR, VISUALIZADOR)
 
 #: Cada item: (chave, rótulo, emoji, endpoint, perfis)
 APP_MENU: List[Dict[str, Any]] = [

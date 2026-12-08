@@ -19,16 +19,23 @@ from functools import wraps
 from typing import Any, Callable
 
 from flask import current_app, flash, redirect, request, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import check_password_hash
 
 from appmodules.producao_web import setores as fluxo
 
 CHAVE_SESSAO = "producao_usuario"
 
-#: Freio simples contra tentativa e erro de PIN (por processo).
+#: Freio contra tentativa e erro de PIN.
+#:
+#: Fica em memória do processo (como antes), mas: (a) o mapa é podado a cada
+#: tentativa para não crescer sem limite, e (b) o limite é aplicado ao
+#: identificador **e** ao IP, então abrir várias abas não multiplica as chances.
 _TENTATIVAS: dict[str, list[float]] = {}
 LIMITE_TENTATIVAS = 6
 JANELA_TENTATIVAS = 300  # segundos
+#: Depois disso o mapa é limpo inteiro (evita crescimento em servidor longevo).
+_INTERVALO_PODA = 60.0
+_ULTIMA_PODA = 0.0
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -72,20 +79,24 @@ def pode_alterar_setor(nome_setor: str) -> bool:
 
     if e_gestao():
         return True
-    return fluxo.por_nome(nome_setor) is not None and setor_do_usuario() == fluxo.por_nome(nome_setor).nome
+    setor = fluxo.por_nome(nome_setor)
+    return setor is not None and setor_do_usuario() == setor.nome
 
 
 def pode_ver_op(op: dict[str, Any]) -> bool:
-    """A gestão vê todas as OPs; os demais perfis veem apenas as próprias."""
+    """Quem está logado enxerga a OP; alterar é que é restrito.
 
-    usuario = usuario_atual()
-    if not usuario:
-        return False
-    if e_gestao():
-        return True
-    criador = str(op.get("criado_por") or "").strip().casefold()
-    nome_usuario = str(usuario.get("nome") or "").strip().casefold()
-    return bool(criador and nome_usuario and criador == nome_usuario)
+    O app é o quadro compartilhado do chão de fábrica: o setor precisa ver a
+    fila inteira (é assim que ele sabe o que vem depois dele). O que fica
+    restrito é a *escrita* em cada setor — ver :func:`pode_alterar_setor` — e o
+    cadastro/edição/exclusão da OP — ver :func:`gestao_necessaria`.
+
+    A restrição por criador vale no sistema de OS (``/producao``), onde cada
+    usuário só vê os itens que cadastrou; aqui isso quebraria o fluxo, porque
+    quem cadastra OP é sempre a gestão.
+    """
+
+    return usuario_atual() is not None
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -117,10 +128,6 @@ def gestao_necessaria(view: Callable) -> Callable:
 # ──────────────────────────────────────────────────────────────────────────────
 # PIN
 # ──────────────────────────────────────────────────────────────────────────────
-def gerar_hash(pin: str) -> str:
-    return generate_password_hash(str(pin))
-
-
 def pin_confere(registro: dict[str, Any] | None, pin: str) -> bool:
     """Confere o PIN contra o acesso cadastrado ou, na ausência, contra o env.
 
@@ -157,10 +164,31 @@ def _chave_tentativa(identificador: str) -> str:
     return f"{identificador}|{request.remote_addr or 'local'}"
 
 
+def _podar(agora: float) -> None:
+    """Remove janelas vencidas de todo o mapa (memória constante)."""
+
+    global _ULTIMA_PODA
+    if agora - _ULTIMA_PODA < _INTERVALO_PODA:
+        return
+    _ULTIMA_PODA = agora
+    vencidas = [
+        chave
+        for chave, marcas in _TENTATIVAS.items()
+        if not marcas or agora - marcas[-1] >= JANELA_TENTATIVAS
+    ]
+    for chave in vencidas:
+        _TENTATIVAS.pop(chave, None)
+
+
 def registrar_tentativa(identificador: str) -> None:
     agora = time.time()
+    _podar(agora)
     chave = _chave_tentativa(identificador)
-    historico = [momento for momento in _TENTATIVAS.get(chave, []) if agora - momento < JANELA_TENTATIVAS]
+    historico = [
+        momento
+        for momento in _TENTATIVAS.get(chave, [])
+        if agora - momento < JANELA_TENTATIVAS
+    ]
     historico.append(agora)
     _TENTATIVAS[chave] = historico
 

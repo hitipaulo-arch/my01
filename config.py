@@ -1,8 +1,11 @@
 """
 Configuração centralizada do sistema de Ordem de Serviço.
 """
+from __future__ import annotations
+
 import os
 from typing import List
+
 from appmodules.models.ordem_servico import StatusOS
 
 # --- CONFIGURAÇÕES DO GOOGLE SHEETS ---
@@ -14,7 +17,9 @@ class SheetsConfig:
     ]
     
     # IDs e nomes das abas (podem ser sobrescritos por variáveis de ambiente)
-    SHEET_ID: str = os.getenv('GOOGLE_SHEET_ID', '1qs3cxlklTnzCp4RpQGhxIrEF4CbeUvid1S0Cp2tC3Xg')
+    # Sem valor padrão de propósito: usar um ID fixo faria o app gravar na
+    # planilha errada quando a variável não estivesse configurada.
+    SHEET_ID: str = os.getenv('GOOGLE_SHEET_ID', '').strip()
     SHEET_TAB: str = os.getenv('GOOGLE_SHEET_TAB', 'Respostas ao formulário 3')
     SHEET_HORARIO_TAB: str = os.getenv('GOOGLE_SHEET_HORARIO_TAB', 'Controle de Horário')
     SHEET_USUARIOS_TAB: str = os.getenv('GOOGLE_SHEET_USUARIOS_TAB', 'Usuários')
@@ -196,8 +201,3 @@ class Config:
     VALIDATION = ValidationConfig
     LOGGING = LoggingConfig
     PRODUCAO_APP = ProducaoAppConfig
-
-# Adicionando configuracao para limiter_config
-limiter_config = {
-    'default_limits': ['200/day']
-}

@@ -46,6 +46,13 @@
 </header>
 
 <main class="p-content">
+    {% if armazenamento_local %}
+    <div class="p-aviso">
+        <strong>⚠️ Modo local:</strong> a planilha da produção não está configurada.
+        As OPs ficam em um arquivo temporário e podem ser perdidas ao reiniciar.
+        Configure <code>PRODUCAO_SPREADSHEET_ID</code>.
+    </div>
+    {% endif %}
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
             {% for category, message in messages %}

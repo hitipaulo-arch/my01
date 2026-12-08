@@ -17,14 +17,18 @@ class WhatsAppWebhookService:
     Suporta parsing de comandos e validação de remetente.
     """
 
-    # Comandos suportados
+    # Comandos suportados.
+    #
+    # As expressões são **ancoradas** de propósito: antes, ``re.search`` casava
+    # em qualquer posição e uma frase como "não consegui concluir OS-12" era
+    # lida como o comando "concluir". Agora o comando precisa ser a mensagem.
     COMANDOS = {
-        "status": r"status\s+(\S+)",  # status OS-123
-        "concluir": r"(?:concluir|concluído|done|finalizar)\s+(\S+)",  # concluir OS-123
-        "chegada": r"(?:cheguei|chegada|arrived)\s+(\S+)",  # cheguei OS-123
-        "pausa": r"(?:pausa|pause)\s+(\S+)",  # pausa OS-123
-        "retomar": r"(?:retomar|resume)\s+(\S+)",  # retomar OS-123
-        "ajuda": r"(?:ajuda|help|\?)",  # ajuda / help
+        "status": r"^status\s+(\S+)$",
+        "concluir": r"^(?:concluir|conclu[íi]do|done|finalizar)\s+(\S+)$",
+        "chegada": r"^(?:cheguei|chegada|arrived)\s+(\S+)$",
+        "pausa": r"^(?:pausa|pause)\s+(\S+)$",
+        "retomar": r"^(?:retomar|resume)\s+(\S+)$",
+        "ajuda": r"^(?:ajuda|help|\?)$",
     }
 
     def __init__(self, sheets_service=None, whatsapp_phone: str = None):
@@ -61,20 +65,26 @@ class WhatsAppWebhookService:
         return "".join(filter(str.isdigit, telefone))
 
     def validar_remetente(self, telefone_remetente: str) -> bool:
-        """Valida se o remetente é autorizado"""
+        """Valida se o remetente é autorizado.
+
+        Sem ``WHATSAPP_WEBHOOK_FROM`` ninguém é autorizado: aceitar qualquer
+        remetente (comportamento antigo) era uma porta aberta para qualquer
+        pessoa que descobrisse o número do WhatsApp da empresa.
+        """
+
         if not self.whatsapp_phone:
             logger.warning(
-                "WHATSAPP_WEBHOOK_FROM não configurado, permitindo todos os remetentes"
+                "WHATSAPP_WEBHOOK_FROM não configurado: mensagens serão recusadas."
             )
-            return True
+            return False
 
         remetente_digitos = self.extrair_numero_whatsapp(telefone_remetente)
         phone_digitos = self.extrair_numero_whatsapp(self.whatsapp_phone)
 
-        autorizado = remetente_digitos == phone_digitos
+        autorizado = bool(remetente_digitos) and remetente_digitos == phone_digitos
 
         if not autorizado:
-            logger.warning(f"Remetente não autorizado: {remetente_digitos}")
+            logger.warning("Remetente não autorizado: %s", remetente_digitos)
 
         return autorizado
 
@@ -85,10 +95,11 @@ class WhatsAppWebhookService:
         Returns:
             Dict com {'tipo': str, 'numero_os': str} ou None se não encontrar
         """
-        mensagem = mensagem.strip().lower()
+        # Remove pontuação/acento de cauda para "Concluir OS-12." continuar valendo.
+        mensagem = " ".join(mensagem.strip().lower().rstrip(".! ").split())
 
         for tipo_comando, padrao in self.COMANDOS.items():
-            match = re.search(padrao, mensagem)
+            match = re.match(padrao, mensagem)
             if match:
                 if tipo_comando == "ajuda":
                     return {"tipo": "ajuda", "numero_os": None}
@@ -148,31 +159,28 @@ class WhatsAppWebhookService:
 
             resultado["tipo"] = comando["tipo"]
             resultado["numero_os"] = comando["numero_os"]
-            resultado["sucesso"] = True
 
-            # Montar resposta conforme tipo de comando
             if comando["tipo"] == "ajuda":
-                resultado["resposta"] = (
-                    "📋 Comandos disponíveis:\n"
-                    "  • status OS-123 → Ver status da OS\n"
-                    "  • cheguei OS-123 → Notificar chegada\n"
-                    "  • concluído OS-123 → Finalizar OS\n"
-                    "  • pausa OS-123 → Pausar OS\n"
-                    "  • retomar OS-123 → Retomar OS\n"
-                    "  • ajuda → Mostrar esta mensagem"
-                )
-            else:
-                os_num = comando.get("numero_os", "???")
-                respostas = {
-                    "status": f"✅ Verificando status de {os_num}...",
-                    "concluir": f"✅ Marcando {os_num} como concluída...",
-                    "chegada": f"✅ Registrando chegada em {os_num}...",
-                    "pausa": f"⏸️  Pausando {os_num}...",
-                    "retomar": f"▶️  Retomando {os_num}...",
-                }
-                resultado["resposta"] = respostas.get(
-                    comando["tipo"], "✅ Comando processado"
-                )
+                resultado["sucesso"] = True
+                resultado["resposta"] = self._gerar_mensagem_ajuda()
+                return resultado
+
+            # Os comandos ainda não executam nada na planilha. Responder
+            # "✅ Marcando ... como concluída" dava a impressão de que a OS tinha
+            # sido alterada. Até o SheetsService ser ligado aqui, a resposta é
+            # honesta e o comando não é reportado como aplicado.
+            logger.info(
+                "Comando '%s' para %s recebido, mas ainda não executado "
+                "(integração com o SheetsService não implementada).",
+                comando["tipo"],
+                comando["numero_os"],
+            )
+            resultado["sucesso"] = False
+            resultado["resposta"] = (
+                f"ℹ️ Comando '{comando['tipo']}' para {comando['numero_os']} "
+                "recebido, mas a execução automática ainda não está habilitada. "
+                "Use o sistema web para alterar a OS."
+            )
 
         except Exception as e:
             logger.error(f"Erro ao processar mensagem webhook: {e}")

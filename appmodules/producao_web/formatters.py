@@ -42,13 +42,3 @@ def format_mtc_code(valor: str) -> str:
     digitos = "".join(caractere for caractere in str(valor or "") if caractere.isdigit())
     return digitos[:4] if digitos else ""
 
-
-def formatar_data(valor: str) -> str:
-    """Formata o prazo como ``dd/mm/aaaa`` a partir de dígitos digitados."""
-
-    digitos = "".join(c for c in str(valor or "") if c.isdigit())[:8]
-    if len(digitos) <= 2:
-        return digitos
-    if len(digitos) <= 4:
-        return f"{digitos[:2]}/{digitos[2:]}"
-    return f"{digitos[:2]}/{digitos[2:4]}/{digitos[4:]}"
