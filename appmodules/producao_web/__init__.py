@@ -114,11 +114,17 @@ def register_in_app(app: Flask, url_prefix: str = "/producao-setor") -> None:
         and not str(config.get("SPREADSHEET_ID") or "").strip()
     ):
         # O módulo integrado não deve impedir o app principal de iniciar só
-        # porque a planilha dedicada ainda não foi configurada.
+        # porque a planilha dedicada ainda não foi configurada. Ainda assim, o
+        # operador precisa saber que os dados vão para um arquivo efêmero e que
+        # NADA será gravado na planilha enquanto isso durar.
         config["STORAGE"] = "local"
+        config["STORAGE_EM_MEMORIA"] = True
         logger.warning(
-            "PRODUCAO_SPREADSHEET_ID não configurado; usando armazenamento local "
-            "para /producao-setor."
+            "PRODUCAO_SPREADSHEET_ID não configurado: /producao-setor está usando "
+            "armazenamento LOCAL (%s). Os dados NÃO vão para o Google Sheets e "
+            "podem ser perdidos ao reiniciar. Configure PRODUCAO_SPREADSHEET_ID "
+            "para produção.",
+            config.get("LOCAL_DB_PATH"),
         )
     app.config.setdefault("ADMIN_PIN", config.get("ADMIN_PIN", ""))
     app.config.setdefault("producao_storage", criar_storage(config))

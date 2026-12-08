@@ -11,29 +11,9 @@ from appmodules.models.usuario import Role
 from appmodules.utils import admin_required, login_required, render_route_error
 from appmodules.utils.formatters import _append_producao_info, _format_codigo_code, _format_mtc_code
 from appmodules.utils.validators import _parse_int_field, validate_item_form_data
-from config import Config
 
 logger = logging.getLogger(__name__)
 producao_bp = Blueprint("producao", __name__)
-
-
-def _validate_item_form_data(nome_item, codigo_item, quantidade_raw, observacao):
-    """Adapter que preserva a validação acumulada do monólito."""
-    errors = []
-    nome_normalizado = str(nome_item or "").strip()
-    if not nome_normalizado:
-        errors.append("Nome do item é obrigatório.")
-    elif len(nome_normalizado) < Config.VALIDATION.MIN_NOME_ITEM_LENGTH:
-        errors.append("Nome do item é muito curto.")
-    if not codigo_item or not str(codigo_item).strip():
-        errors.append("Código do item é obrigatório.")
-    if quantidade_raw < 0 or quantidade_raw > Config.VALIDATION.MAX_QUANTIDADE:
-        errors.append("Quantidade inválida.")
-    if len(observacao or "") > Config.VALIDATION.MAX_OBSERVACAO_LENGTH:
-        errors.append("Observação muito longa (máx. 500 caracteres).")
-    if errors:
-        return False, " ".join(errors)
-    return validate_item_form_data(nome_item, codigo_item, quantidade_raw, observacao)
 
 
 def _get_current_user_role():
@@ -78,7 +58,7 @@ def producao():
             codigo_item = _format_codigo_code(request.form.get("codigo_item", "").strip())
             quantidade_produzida = _parse_int_field(request.form.get("quantidade_produzida", 0), 0)
             observacao = request.form.get("observacao", "").strip()
-            valido, mensagem = _validate_item_form_data(nome_item, codigo_item, quantidade_produzida, observacao)
+            valido, mensagem = validate_item_form_data(nome_item, codigo_item, quantidade_produzida, observacao)
             if not valido:
                 flash(mensagem, "danger")
                 return redirect(url_for("producao.producao"))
@@ -133,7 +113,7 @@ def atualizar_producao(row_id):
         codigo_item = _format_codigo_code(request.form.get("codigo_item", original.get("Código", "")).strip())
         quantidade_produzida = _parse_int_field(request.form.get("quantidade_produzida", original.get("Quantidade produzida", 0)), 0)
         observacao = request.form.get("observacao", original.get("Observação", "")).strip()
-        valido, mensagem = _validate_item_form_data(nome_item, codigo_item, quantidade_produzida, observacao)
+        valido, mensagem = validate_item_form_data(nome_item, codigo_item, quantidade_produzida, observacao)
         if not valido:
             return jsonify({"success": False, "message": mensagem}), 400
         row_data = [

@@ -1,0 +1,4 @@
+# Dependências só de desenvolvimento / testes.
+-r requirements.txt
+pytest>=8.0,<9.0
+pyflakes>=3.0,<4.0

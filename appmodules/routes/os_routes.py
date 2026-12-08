@@ -318,8 +318,8 @@ def os_abertas():
             use_cache=False, force_refresh=True
         )
 
-        # Otimização: filtrar OS abertas em memória ao invés de chamar get_open_os()
-        # que internamente chama get_all_os() novamente (evita N+1 query pattern)
+        # Filtra em memória: os dados já foram lidos acima, evitando uma
+        # segunda varredura da planilha.
         abertos_status = {"aberto", "em andamento"}
         chamados_publicos = [
             item
@@ -713,7 +713,13 @@ def upload_documento():
             ), 400
 
         try:
-            upload_dir = Path(current_app.root_path) / "uploads" / "documentos"
+            # ``current_app.root_path`` é a pasta do pacote (appmodules/), então
+            # os anexos iam para dentro do código-fonte. Usa uma pasta de dados
+            # configurável, fora do pacote e já ignorada pelo git.
+            upload_dir = Path(
+                current_app.config.get("UPLOAD_FOLDER")
+                or Path(current_app.root_path).parent / "instance" / "uploads"
+            ) / "documentos"
             upload_dir.mkdir(parents=True, exist_ok=True)
 
             filename_original = secure_filename(file.filename)
@@ -754,10 +760,13 @@ def health():
             "reason": "sheets_service not initialized",
         }, 503
 
-    disponivel, _ = sheets_service.is_available()
+    disponivel, erro = sheets_service.is_available()
 
+    # O código HTTP precisa refletir o estado: devolver 200 com "degraded"
+    # fazia o monitor considerar o serviço saudável com a planilha fora do ar.
     return {
         "status": "healthy" if disponivel else "degraded",
         "sheets_connected": disponivel,
         "timestamp": datetime.datetime.now().isoformat(),
-    }, 200
+        **({} if disponivel else {"reason": erro or "planilha indisponível"}),
+    }, 200 if disponivel else 503

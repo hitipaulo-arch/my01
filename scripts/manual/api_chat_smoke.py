@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""
-Teste de ponta-a-ponta do chat de IA no painel admin.
+"""Smoke test manual do chat de IA no painel admin.
+
+Requer o servidor no ar (``python app.py``) e um usuário admin na planilha.
+Não é executado pelo pytest — veja ``tests/`` para a suíte automatizada.
+
+Uso: python scripts/manual/api_chat_smoke.py
 """
 import requests
 import re

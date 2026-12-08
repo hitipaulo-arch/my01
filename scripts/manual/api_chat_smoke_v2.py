@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""
-Teste de login e chat de IA no painel admin.
+"""Variante do smoke test manual usando BeautifulSoup (requer ``pip install bs4``).
+
+Não é executado pelo pytest — veja ``tests/`` para a suíte automatizada.
+
+Uso: python scripts/manual/api_chat_smoke_v2.py
 """
 import requests
 import re

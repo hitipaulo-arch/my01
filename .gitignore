@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -26,6 +27,9 @@ wheels/
 # Flask
 instance/
 .webassets-cache
+
+# Uploads enviados em tempo de execução (não são código)
+uploads/
 
 # Environment variables
 .env

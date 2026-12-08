@@ -1,5 +1,8 @@
 """Rotas de autenticação."""
 
+import os
+from urllib.parse import urlsplit
+
 from flask import (
     Blueprint,
     request,
@@ -14,6 +17,39 @@ from appmodules.models.usuario import Role
 from appmodules.mobile import render_page
 
 auth_bp = Blueprint("auth", __name__)
+
+
+def destino_interno(valor: str | None, padrao: str) -> str:
+    """Devolve ``valor`` somente se for um caminho deste site.
+
+    ``str.startswith("/")`` não basta: ``//evil.com`` passa no teste e o
+    navegador trata como URL absoluta (open redirect). Aqui exigimos caminho
+    relativo de verdade — sem esquema e sem host.
+    """
+
+    alvo = str(valor or "").strip()
+    if not alvo or not alvo.startswith("/") or alvo.startswith("//"):
+        return padrao
+    partes = urlsplit(alvo)
+    if partes.scheme or partes.netloc:
+        return padrao
+    return alvo
+
+
+def cadastro_aberto() -> bool:
+    """Cadastro público é opt-in (``ALLOW_PUBLIC_REGISTRATION=true``).
+
+    Antes, qualquer pessoa com a URL criava um usuário direto na aba
+    "Usuários" da planilha — e ganhava acesso de leitura ao sistema.
+    """
+
+    return os.getenv("ALLOW_PUBLIC_REGISTRATION", "false").strip().lower() in (
+        "1",
+        "true",
+        "sim",
+        "yes",
+        "on",
+    )
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
@@ -42,12 +78,12 @@ def login():
             session.permanent = True
             flash(f"Bem-vindo, {username}!", "success")
 
-            next_page = request.args.get("next")
-            if next_page and next_page.startswith("/"):
-                return redirect(next_page)
-            if usuario.role in ("operador", "visualizador"):
-                return redirect(url_for("producao.producao"))
-            return redirect(url_for("os.homepage"))
+            padrao = (
+                url_for("producao.producao")
+                if usuario.role in ("operador", "visualizador")
+                else url_for("os.homepage")
+            )
+            return redirect(destino_interno(request.args.get("next"), padrao))
 
         return render_page("login.html", erro="Usuário ou senha inválidos.")
 
@@ -65,7 +101,18 @@ def logout():
 
 @auth_bp.route("/cadastro", methods=["GET", "POST"])
 def cadastro():
-    """Página de cadastro de novos usuários."""
+    """Página de cadastro de novos usuários (se habilitado pelo gestor)."""
+    if not cadastro_aberto():
+        # A página continua abrindo (é um link do menu), mas não cria conta:
+        # quem provisiona usuário é a gestão, na tela Usuários.
+        return render_page(
+            "cadastro.html",
+            erro=(
+                "O cadastro público está desativado. Peça a um administrador "
+                "para criar a sua conta na tela Usuários."
+            ),
+        )
+
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "").strip()

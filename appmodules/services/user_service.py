@@ -43,16 +43,6 @@ class UserService:
         except RuntimeError:
             return None
 
-    def _invalidate_usuarios_cache(self) -> None:
-        """Invalida cache compartilhado de usuários após qualquer mutação."""
-        cache = self._get_cache()
-        if cache is not None:
-            try:
-                cache.delete(CACHE_KEY_USUARIOS)
-                return
-            except Exception as e:
-                logger.warning(f"Falha ao invalidar cache usuários no Redis: {e}")
-
     @staticmethod
     def _normalize_role(role: Optional[str], default: str = Role.VISUALIZADOR.value) -> str:
         """Normaliza roles legadas para o conjunto oficial do sistema."""
@@ -266,54 +256,6 @@ class UserService:
         except Exception as e:
             self.last_error = str(e)
             logger.error(f"Erro ao criar usuário: {e}")
-            return False
-
-    def atualizar_usuario(
-        self, username: str, senha: Optional[str] = None, role: Optional[str] = None
-    ) -> bool:
-        """Atualiza um usuário."""
-        try:
-            if not self.sheets_service:
-                logger.error(
-                    "Sheets service indisponível; não é possível atualizar usuário"
-                )
-                return False
-
-            usuario = self.get_usuario(username)
-            if not usuario:
-                logger.warning(f"Usuário {username} não encontrado")
-                return False
-
-            if senha:
-                usuario.atualizar_senha(senha)
-            if role:
-                role = self._normalize_role(role, usuario.role)
-                if role not in {r.value for r in Role}:
-                    logger.warning("Role inválida ao atualizar usuário: %s", role)
-                    return False
-                usuario.role = role
-
-            # Atualiza no Sheets (busca por row_id)
-            records = self.sheets_service.get_usuarios_raw()
-            for i, record in enumerate(records, start=2):
-                if (
-                    str(record.get("Username", "")).strip().lower()
-                    == str(username or "").strip().lower()
-                ):
-                    if not self.sheets_service.update_usuario(
-                        i, username, usuario.senha_hash, usuario.role
-                    ):
-                        logger.error(f"Falha ao atualizar usuário {username} no Sheets")
-                        return False
-                    break
-
-            # Atualiza cache local e propaga para Redis (corrige bug de cache desatualizado)
-            self._usuarios_cache[usuario.username] = usuario
-            self._sync_usuarios_cache()
-            logger.info(f"Usuário {username} atualizado")
-            return True
-        except Exception as e:
-            logger.error(f"Erro ao atualizar usuário: {e}")
             return False
 
     def deletar_usuario(self, username: str) -> bool:

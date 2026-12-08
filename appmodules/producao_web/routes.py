@@ -62,6 +62,11 @@ def _contexto_base(**extra):
         "setores": fluxo.SETORES,
         "status_setor": fluxo.STATUS_SETOR,
         "abas": _abas(usuario),
+        # Ligado quando não há planilha configurada: os dados vão para um
+        # arquivo local e a tela precisa avisar isso em vez de parecer normal.
+        "armazenamento_local": bool(
+            current_app.config.get("STORAGE_EM_MEMORIA")
+        ),
     }
     contexto.update(extra)
     return contexto
@@ -153,9 +158,7 @@ def login():
         auth.entrar(chave=chave, papel=papel, nome=nome)
         logger.info("[produção] login: %s", nome)
 
-        if proximo and proximo.startswith("/"):
-            return redirect(proximo)
-        return redirect(url_for("producao_setor.home"))
+        return redirect(_destino_interno(proximo) or url_for("producao_setor.home"))
 
     return _render("login.html", proximo=request.args.get("proximo", ""))
 
@@ -407,6 +410,15 @@ def atualizar_setor(op_id: str, chave_setor: str):
         )
     flash(f"{setor.nome} marcado como “{status}”.", "success")
     return redirect(url_for("producao_setor.detalhe", op_id=op_id))
+
+
+def _destino_interno(valor: str | None) -> str | None:
+    """Só aceita caminho relativo deste site (evita open redirect ``//host``)."""
+
+    alvo = str(valor or "").strip()
+    if not alvo.startswith("/") or alvo.startswith("//"):
+        return None
+    return alvo
 
 
 def _e_ajax() -> bool:
