@@ -50,10 +50,53 @@ from appmodules.producao_web.storage_db import (  # noqa: E402
 )
 
 
-def banco() -> BancoStorage:
-    """Banco em memória, já com o esquema criado."""
+#: Onde os testes rodam. Padrão: SQLite em memória (rápido, sem servidor).
+#:
+#: Para validar o SQL no PostgreSQL de verdade — é o banco de produção —, suba um
+#: servidor e aponte a suíte para ele::
+#:
+#:     python scripts/dev_postgres.py start      # PostgreSQL local embarcado
+#:     PRODUCAO_TESTE_DATABASE_URL="$(python scripts/dev_postgres.py url)" \
+#:         python -m pytest tests/test_producao_db.py
+#:
+#: O banco indicado é **limpo** no início da suíte (tabelas recriadas).
+URL_TESTE = os.getenv("PRODUCAO_TESTE_DATABASE_URL", "").strip()
+EM_POSTGRES = bool(URL_TESTE) and not URL_TESTE.startswith("sqlite")
 
-    return BancoStorage("sqlite:///:memory:")
+
+def banco(url: str | None = None) -> BancoStorage:
+    """Banco de teste, já com o esquema criado."""
+
+    return BancoStorage(url or URL_TESTE or "sqlite:///:memory:")
+
+
+def _limpar_dados(storage: BancoStorage) -> None:
+    """Esvazia as tabelas de domínio (no SQLite cada teste já nasce limpo)."""
+
+    if not EM_POSTGRES:
+        return
+    from appmodules.producao_web.db import acessos, contadores, historico, op_setores, ops
+
+    with storage.engine.begin() as conexao:
+        for tabela in (historico, op_setores, ops, acessos):
+            conexao.execute(tabela.delete())
+        conexao.execute(contadores.update().values(valor=0))
+
+
+def _preparar_banco_compartilhado() -> None:
+    """No PostgreSQL o esquema é único para a suíte: recria as tabelas."""
+
+    if not EM_POSTGRES:
+        return
+    from appmodules.producao_web.db import metadata
+
+    engine = criar_engine(URL_TESTE)
+    metadata.drop_all(engine)
+    garantir_schema(engine)
+    engine.dispose()
+
+
+_preparar_banco_compartilhado()
 
 
 class SchemaTests(unittest.TestCase):
@@ -118,6 +161,7 @@ class ConversaoTests(unittest.TestCase):
 class BancoStorageTests(unittest.TestCase):
     def setUp(self):
         self.storage = banco()
+        _limpar_dados(self.storage)
 
     def _criar(self, **extra):
         dados = {
@@ -337,11 +381,14 @@ class TelasTests(unittest.TestCase):
         self.app = criar_para_testes(
             {
                 "STORAGE": "banco",
-                "DATABASE_URL": "sqlite:///:memory:",
+                "DATABASE_URL": URL_TESTE or "sqlite:///:memory:",
                 "ADMIN_PIN": "1234",
                 "WTF_CSRF_ENABLED": False,
             }
         )
+        # No PostgreSQL o esquema é compartilhado: sem limpar, o acesso "gestao"
+        # gravado por outro teste sobrescreveria o PIN do ambiente.
+        _limpar_dados(self.app.config["producao_storage"])
         self.client = self.app.test_client()
 
     def _entrar_gestao(self):
@@ -422,11 +469,12 @@ class RelatorioSemBancoTests(unittest.TestCase):
         app = criar_para_testes(
             {
                 "STORAGE": "banco",
-                "DATABASE_URL": "sqlite:///:memory:",
+                "DATABASE_URL": URL_TESTE or "sqlite:///:memory:",
                 "ADMIN_PIN": "1234",
                 "WTF_CSRF_ENABLED": False,
             }
         )
+        _limpar_dados(app.config["producao_storage"])
         client = app.test_client()
         client.post("/login", data={"perfil": "gestao", "pin": "1234"}, follow_redirects=True)
         resposta = client.get("/relatorios?dias=180")

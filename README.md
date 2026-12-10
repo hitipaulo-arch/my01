@@ -55,6 +55,10 @@ exportação em CSV.
 instalação no celular) e [BANCO_DE_DADOS.md](BANCO_DE_DADOS.md) para configurar o
 PostgreSQL, migrar a planilha e fazer backup.**
 
+Para desenvolver sem instalar PostgreSQL, `python scripts/dev_postgres.py start`
+sobe um PostgreSQL 16 real com os dados em `instance/pgdata` (só para
+desenvolvimento; em produção use o banco da hospedagem).
+
 ## 🚀 Funcionalidades
 
 - ✅ Abertura de OS via formulário web
