@@ -32,7 +32,7 @@ Limpeza → Embalagem**:
 |---|---|---|
 | Endereço | `/` e `/m/` | **`/producao-setor/`** (mesmo servidor) |
 | Login | usuário e senha | **PIN por setor** |
-| Dados | planilha de OS | **planilha própria** (`PRODUCAO_SPREADSHEET_ID`) |
+| Dados | planilha de OS | **banco PostgreSQL** (`PRODUCAO_DATABASE_URL`) |
 
 Cada setor entra com o próprio PIN e marca o seu status (Não iniciado / Em
 andamento / Concluído / **Não se aplica**) **com data e hora**, sem mexer no
@@ -47,8 +47,17 @@ telas antigas de produção mostram o botão **🏭 Produção por Setor**, que 
 fluxo por setor. Para uma implantação separada, ainda é possível usar
 `PRODUCAO_APP_URL`, `PRODUCAO_APP_PORT` ou `PRODUCAO_APP_INTEGRADO=0`.
 
-**📖 Veja [APP_PRODUCAO.md](APP_PRODUCAO.md) para o guia completo (criar a
-planilha, subir o app, cadastrar os PINs e o QR code de instalação).**
+A gestão tem ainda a tela **📈 Relatórios**: prazos cumpridos, carga e **tempo
+médio de cada etapa** (dado que a planilha guardava, mas não conseguia somar) e
+exportação em CSV.
+
+**📖 Veja [APP_PRODUCAO.md](APP_PRODUCAO.md) para o guia do app (PINs, QR code,
+instalação no celular) e [BANCO_DE_DADOS.md](BANCO_DE_DADOS.md) para configurar o
+PostgreSQL, migrar a planilha e fazer backup.**
+
+Para desenvolver sem instalar PostgreSQL, `python scripts/dev_postgres.py start`
+sobe um PostgreSQL 16 real com os dados em `instance/pgdata` (só para
+desenvolvimento; em produção use o banco da hospedagem).
 
 ## 🚀 Funcionalidades
 
@@ -222,7 +231,9 @@ projeto_flask/
 | `PORT` | Porta do servidor | 5000 |
 | `TRUST_PROXY_HOPS` | Nº de proxies confiáveis para `X-Forwarded-*` (necessário atrás de Render/nginx para o rate limit ver o IP real) | vazio |
 | `ALLOW_PUBLIC_REGISTRATION` | Habilita o cadastro público em `/cadastro` | false |
-| `PRODUCAO_SPREADSHEET_ID` | Planilha do app de produção; **vazio = modo local** (dados em arquivo, não na planilha) | - |
+| `PRODUCAO_STORAGE` | Onde a produção grava: `banco` (PostgreSQL), `local` (arquivo JSON) ou `sheets` (planilha) | `sheets`* |
+| `PRODUCAO_DATABASE_URL` | URL do PostgreSQL do app de produção (obrigatória com `PRODUCAO_STORAGE=banco`; aceita a `DATABASE_URL` da hospedagem) | - |
+| `PRODUCAO_SPREADSHEET_ID` | Planilha do app de produção (modo `sheets` e origem da migração) | - |
 
 ### 🔒 Comportamentos de segurança
 

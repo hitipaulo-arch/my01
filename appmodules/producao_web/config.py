@@ -52,9 +52,14 @@ class ProducaoConfig:
             BASE_DIR / "instance" / "producao_local.json"
         )
 
+        database_url = os.getenv("PRODUCAO_DATABASE_URL", "").strip()
+
         return {
             "SECRET_KEY": segredo,
             "STORAGE": storage,
+            # Banco de dados do app (PRODUCAO_STORAGE=banco). Sem valor padrão de
+            # propósito: apontar para um banco fixo gravaria no lugar errado.
+            "DATABASE_URL": database_url,
             "SPREADSHEET_ID": os.getenv("PRODUCAO_SPREADSHEET_ID", "").strip(),
             "CREDENCIAIS": os.getenv(
                 "GOOGLE_APPLICATION_CREDENTIALS", str(BASE_DIR / "credentials.json")

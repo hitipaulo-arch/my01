@@ -6,16 +6,20 @@ Roda **separado** do sistema de OS, em outra porta:
     python producao_app.py
 
     # produção (servidor)
-    PRODUCAO_SPREADSHEET_ID=<id ou URL da planilha> \
+    PRODUCAO_STORAGE=banco \
+    PRODUCAO_DATABASE_URL=postgresql://usuario:senha@host:5432/producao \
     PRODUCAO_SECRET_KEY=<chave> \
     PRODUCAO_ADMIN_PIN=123456 \
     gunicorn -w 2 --threads 4 -b 0.0.0.0:5001 producao_app:app
 
-O app usa o mesmo ``credentials.json`` do sistema (conta de serviço), mas uma
-planilha **própria**, indicada em ``PRODUCAO_SPREADSHEET_ID``.
+O armazenamento é escolhido por ``PRODUCAO_STORAGE``:
 
-Para testar sem Google Sheets, use ``PRODUCAO_STORAGE=local``: os dados vão para
-um arquivo JSON local (começa vazio) e nada é gravado na planilha.
+* ``banco`` (recomendado) — PostgreSQL em ``PRODUCAO_DATABASE_URL``; crie as
+  tabelas uma vez com ``python scripts/init_db_producao.py``;
+* ``local`` — arquivo JSON, para desenvolvimento (começa vazio);
+* ``sheets`` — planilha própria em ``PRODUCAO_SPREADSHEET_ID`` (modo original).
+
+Detalhes em ``BANCO_DE_DADOS.md``.
 """
 
 from __future__ import annotations

@@ -82,6 +82,7 @@ def _abas(usuario: dict | None) -> list[dict]:
             {"rotulo": "Painel", "icone": "📊", "endpoint": "producao_setor.home"},
             {"rotulo": "OPs", "icone": "📋", "endpoint": "producao_setor.lista"},
             {"rotulo": "Nova", "icone": "➕", "endpoint": "producao_setor.nova_op"},
+            {"rotulo": "Relatórios", "icone": "📈", "endpoint": "producao_setor.relatorios"},
             {"rotulo": "Acessos", "icone": "🔑", "endpoint": "producao_setor.acessos"},
         ]
     return [
@@ -592,6 +593,114 @@ def acessos():
         for setor in fluxo.SETORES
     ]
     return _render("acessos.html", perfis=perfis, admin_pin_configurado=bool(current_app.config.get("ADMIN_PIN")))
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Relatórios (gestão) — agregações que o banco responde direto
+# ──────────────────────────────────────────────────────────────────────────────
+PERIODOS = (7, 30, 90)
+
+
+def _dias_validos() -> set[int]:
+    """Dias aceitos na URL: os períodos padrão e um intervalo livre de 1 a 365."""
+
+    return set(PERIODOS) | set(range(1, 366))
+
+
+def _periodo() -> int:
+    """Dias do recorte pedido — nunca despeja texto da URL dentro da consulta."""
+
+    try:
+        dias = int(request.args.get("dias", 30))
+    except (TypeError, ValueError):
+        dias = 30
+    return dias if dias in _dias_validos() else 30
+
+
+def _indicadores_resumo(dias: int) -> dict:
+    """Indicadores da produção no período, a partir do banco."""
+
+    guarda = storage()
+    # Relatórios leem o banco: a planilha e o arquivo local não têm as
+    # agregações (e varrer a planilha a cada abertura seria caro).
+    if not hasattr(guarda, "resumo_por_setor"):
+        return {"sem_banco": True, "ops": [], "hoje": datetime.now().date()}
+
+    ops = guarda.ops_com_fluxo()
+    hoje = datetime.now().date()
+    concluidas_periodo: list[dict] = []
+    if hasattr(storage(), "ops_concluidas"):
+        concluidas_periodo = storage().ops_concluidas(dias)
+
+    abertas = [op for op in ops if op["status_geral"] != fluxo.OP_CONCLUIDA]
+    atrasadas = [op for op in abertas if _atrasada(op, hoje)]
+    por_setor = (
+        storage().resumo_por_setor(dias)
+        if hasattr(storage(), "resumo_por_setor")
+        else []
+    )
+
+    com_prazo = [op for op in concluidas_periodo if _parse_data(op.get("prazo", ""))]
+    no_prazo = [
+        op for op in com_prazo
+        if (concluido := _parse_data(op.get("concluida_em", ""))) and concluido <= _parse_data(op["prazo"])
+    ]
+
+    return {
+        "sem_banco": False,
+        "dias": dias,
+        "total_ops": len(ops),
+        "abertas": len(abertas),
+        "atrasadas": len(atrasadas),
+        "concluidas_periodo": len(concluidas_periodo),
+        "no_prazo": len(no_prazo),
+        "com_prazo": len(com_prazo),
+        "percentual_prazo": round((len(no_prazo) / len(com_prazo)) * 100) if com_prazo else None,
+        "por_setor": por_setor,
+        "concluidas": concluidas_periodo,
+        "hoje": hoje,
+    }
+
+
+@producao_bp.route("/relatorios")
+@auth.gestao_necessaria
+def relatorios():
+    """Indicadores da produção: prazos, carga por setor e tempo médio por etapa."""
+
+    try:
+        dados = _indicadores_resumo(_periodo())
+    except Exception as erro:
+        logger.error("Falha ao montar os relatórios: %s", erro, exc_info=True)
+        return _render("erro.html", mensagem=f"Não foi possível ler os dados: {erro}"), 503
+
+    return _render("relatorios.html", periodos=PERIODOS, **dados)
+
+
+@producao_bp.route("/relatorios/ops.csv")
+@auth.gestao_necessaria
+def relatorios_csv():
+    """Exporta a lista de OPs em CSV (abre no Excel, com ponto e vírgula)."""
+
+    import csv
+
+    ops = storage().ops_com_fluxo()
+    campos = [
+        "id", "criado_em", "nome_item", "codigo", "mtc", "quantidade",
+        "cliente", "prazo", "material", "criado_por", "status_geral",
+        "progresso", "concluida_em",
+    ]
+    buffer = io.StringIO()
+    escritor = csv.DictWriter(buffer, fieldnames=campos, delimiter=";", extrasaction="ignore")
+    escritor.writeheader()
+    for op in ops:
+        escritor.writerow({campo: op.get(campo, "") for campo in campos})
+    arquivo = io.BytesIO(buffer.getvalue().encode("utf-8-sig"))
+    return send_file(
+        arquivo,
+        mimetype="text/csv; charset=utf-8",
+        as_attachment=True,
+        download_name=f"producao-{datetime.now():%Y-%m-%d}.csv",
+    )
 
 
 # ──────────────────────────────────────────────────────────────────────────────

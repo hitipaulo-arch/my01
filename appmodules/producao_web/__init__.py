@@ -16,6 +16,7 @@ outro.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from flask import Flask, render_template
@@ -109,7 +110,26 @@ def register_in_app(app: Flask, url_prefix: str = "/producao-setor") -> None:
     """
 
     config = ProducaoConfig.carregar()
+
+    # Banco com URL configurada pela hospedagem (Railway/Render/Supabase usam
+    # DATABASE_URL) e sem PRODUCAO_DATABASE_URL: é este o banco do app.
+    if not str(config.get("DATABASE_URL") or "").strip():
+        config["DATABASE_URL"] = os.getenv("DATABASE_URL", "").strip()
+
     if (
+        str(config.get("STORAGE") or "").strip().lower() in
+        ("banco", "db", "database", "postgres", "postgresql", "sqlite")
+        and not str(config.get("DATABASE_URL") or "").strip()
+    ):
+        config["STORAGE"] = "local"
+        config["STORAGE_EM_MEMORIA"] = True
+        logger.warning(
+            "PRODUCAO_DATABASE_URL não configurado: /producao-setor está usando "
+            "armazenamento LOCAL (%s). Os dados NÃO vão para o banco e podem ser "
+            "perdidos ao reiniciar. Configure PRODUCAO_DATABASE_URL.",
+            config.get("LOCAL_DB_PATH"),
+        )
+    elif (
         str(config.get("STORAGE") or "").strip().lower() == "sheets"
         and not str(config.get("SPREADSHEET_ID") or "").strip()
     ):
@@ -154,6 +174,9 @@ def criar_para_testes(configuracao: dict[str, Any] | None = None) -> Flask:
     config = {
         "SECRET_KEY": "teste",
         "STORAGE": "local",
+        # Sem banco por padrão: o teste que quiser STORAGE=banco passa
+        # DATABASE_URL explicitamente (sqlite em memória ou arquivo).
+        "DATABASE_URL": "",
         "ADMIN_PIN": "",
         "PORT": 5001,
         "DEBUG": False,

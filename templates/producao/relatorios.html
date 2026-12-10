@@ -1,0 +1,99 @@
+{% extends "producao/_base.html" %}
+{% block title %}Relatórios · {{ app_nome }}{% endblock %}
+{% block appbar_title %}Relatórios{% endblock %}
+{% block appbar_sub %}Últimos {{ dias }} dias · {{ hoje.strftime('%d/%m/%Y') }}{% endblock %}
+
+{% block content %}
+{% if sem_banco %}
+<div class="p-aviso">
+    <strong>Relatórios disponíveis só com banco de dados.</strong>
+    O armazenamento atual é <code>{{ config.get('STORAGE', 'local') }}</code>, que não
+    agrega os dados por setor. Configure <code>PRODUCAO_STORAGE=banco</code> e
+    <code>PRODUCAO_DATABASE_URL</code> — veja <code>BANCO_DE_DADOS.md</code>.
+</div>
+{% else %}
+
+<div class="p-chips">
+    {% for opcao in periodos %}
+    <a class="p-chip {% if dias == opcao %}p-chip-ativo{% endif %}"
+       href="{{ url_for('producao_setor.relatorios', dias=opcao) }}">{{ opcao }} dias</a>
+    {% endfor %}
+    <a class="p-chip" href="{{ url_for('producao_setor.relatorios_csv') }}">⬇️ Baixar CSV</a>
+</div>
+
+<div class="p-resumo-grid">
+    <div class="p-resumo p-resumo-card">
+        <span class="p-resumo-numero">{{ total_ops }}</span><span class="p-resumo-rotulo">OPs no total</span>
+    </div>
+    <div class="p-resumo p-resumo-card p-resumo-aguardando">
+        <span class="p-resumo-numero">{{ abertas }}</span><span class="p-resumo-rotulo">em aberto</span>
+    </div>
+    <div class="p-resumo p-resumo-card {% if atrasadas %}p-resumo-atraso{% endif %}">
+        <span class="p-resumo-numero">{{ atrasadas }}</span><span class="p-resumo-rotulo">com prazo vencido</span>
+    </div>
+    <div class="p-resumo p-resumo-card p-resumo-ok">
+        <span class="p-resumo-numero">{{ concluidas_periodo }}</span>
+        <span class="p-resumo-rotulo">concluídas em {{ dias }} dias</span>
+    </div>
+    <div class="p-resumo p-resumo-card">
+        <span class="p-resumo-numero">
+            {%- if percentual_prazo is not none %}{{ percentual_prazo }}%{% else %}—{% endif -%}
+        </span>
+        <span class="p-resumo-rotulo">
+            entregues no prazo{% if com_prazo %} ({{ no_prazo }}/{{ com_prazo }}){% endif %}
+        </span>
+    </div>
+</div>
+
+<div class="p-section-title">
+    <h2>⏱️ Desempenho por setor</h2>
+    <span>{{ dias }} dias · tempo médio da etapa</span>
+</div>
+
+<div class="p-list">
+    {% for linha in por_setor %}
+    <div class="p-card">
+        <div class="p-card-topo">
+            <span class="p-op-id">{{ linha.setor.icone }} {{ linha.setor.nome }}</span>
+            <span class="p-selo {% if linha.concluidas %}st-concluido{% else %}st-pendente{% endif %}">
+                {{ linha.concluidas }} concluída(s)
+            </span>
+        </div>
+        <div class="p-card-meta">
+            <span>⏱️ Tempo médio:
+                <strong>{{ linha.media_horas ~ ' h' if linha.media_horas is not none else 'sem dado' }}</strong>
+            </span>
+            {% if linha.ultima %}<span>🕒 Última: {{ linha.ultima|hora_curta }}</span>{% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="p-section-title">
+    <h2>✅ Concluídas no período</h2>
+    <span>{{ concluidas|length }} OP(s)</span>
+</div>
+
+{% if concluidas %}
+<div class="p-list">
+    {% for op in concluidas %}
+    <a class="p-card" href="{{ url_for('producao_setor.detalhe', op_id=op.id) }}">
+        <div class="p-card-topo">
+            <span class="p-op-id">{{ op.id }}</span>
+            <span class="p-selo {{ op.status_geral|classe_status }}">{{ op.status_geral }}</span>
+        </div>
+        <span class="p-card-titulo">{{ op.nome_item }}</span>
+        <div class="p-card-meta">
+            <span>🔖 {{ op.codigo }}</span>
+            {% if op.cliente %}<span>📄 {{ op.cliente }}</span>{% endif %}
+            {% if op.prazo %}<span>📅 prazo {{ op.prazo }}</span>{% endif %}
+            {% if op.concluida_em %}<span>🏁 {{ op.concluida_em|hora_curta }}</span>{% endif %}
+        </div>
+    </a>
+    {% endfor %}
+</div>
+{% else %}
+<p class="p-mini">Nenhuma OP concluída nos últimos {{ dias }} dias.</p>
+{% endif %}
+{% endif %}
+{% endblock %}
